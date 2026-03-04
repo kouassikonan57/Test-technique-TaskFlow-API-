@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, map } from 'rxjs';
+import { BehaviorSubject, Observable, map, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { Project, ProjectData } from '../../models/project.model';
 
@@ -26,7 +26,8 @@ export class ProjectService {
 
   createProject(data: ProjectData): Observable<Project> {
     return this.http.post<{ data: Project }>(`${this.apiUrl}/projects`, data).pipe(
-      map(response => response?.data)
+      map(response => response?.data),
+      tap(() => this.triggerRefresh())
     );
   }
 
@@ -37,6 +38,15 @@ export class ProjectService {
   }
 
   deleteProject(id: number): Observable<any> {
-    return this.http.delete(`${this.apiUrl}/projects/${id}`);
+    return this.http.delete(`${this.apiUrl}/projects/${id}`).pipe(
+      tap(() => this.triggerRefresh())
+    );
+  }
+
+  private refreshProjects$ = new BehaviorSubject<void>(undefined);
+  refresh$ = this.refreshProjects$.asObservable();
+
+  triggerRefresh() {
+    this.refreshProjects$.next();
   }
 }

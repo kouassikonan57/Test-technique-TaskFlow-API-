@@ -1,3 +1,4 @@
+import { ChangeDetectorRef } from '@angular/core';
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -161,7 +162,7 @@ import { Task } from '../../models/task.model';
         <div class="col-12 text-center py-3 border-top">
           <p class="text-muted small mb-0">
             Développé par 
-            <a href="#" class="text-decoration-none">KFernand</a>
+            <a href="https://www.facebook.com/share/1GaQPmLG4y/" class="text-decoration-none">KFernand</a>
           </p>
         </div>
       </div>
@@ -206,24 +207,47 @@ export class DashboardComponent implements OnInit {
   constructor(
     public authService: AuthService,
     private projectService: ProjectService,
-    private taskService: TaskService
+    private taskService: TaskService,
+    private cd: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
     this.loadProjects();
+
+    // 🔥 écoute les changements projets
+    this.projectService.refresh$.subscribe(() => {
+      console.log('Refresh projet détecté');
+      this.loadProjects();
+    });
+
+    // 🔥 écoute les changements tâches
+    this.taskService.refresh$.subscribe(() => {
+      console.log('Refresh tâche détecté');
+      this.loadProjects();
+    });
   }
 
   loadProjects(): void {
     this.isLoading = true;
-    console.log('Chargement des projets...');
-    
+
+    // 🔥 Reset propre avant chargement
+    this.stats = {
+      totalProjects: 0,
+      totalTasks: 0,
+      completedTasks: 0,
+      pendingTasks: 0
+    };
+
     this.projectService.getProjects().subscribe({
       next: (projects) => {
         console.log('Projets chargés:', projects);
+
         this.projects = projects;
         this.stats.totalProjects = projects.length;
-        this.recentProjects = projects.slice(0, 3);
-        
+        this.recentProjects = [...projects]
+          .sort((a, b) => b.id - a.id)
+          .slice(0, 3);
+
         if (projects.length > 0) {
           this.loadAllTasks(projects);
         } else {
@@ -238,40 +262,47 @@ export class DashboardComponent implements OnInit {
   }
 
   loadAllTasks(projects: Project[]): void {
-    let completedRequests = 0;
-    
-    projects.forEach(project => {
-      console.log('Chargement des tâches pour le projet:', project.id);
-      
-      this.taskService.getTasks(project.id).subscribe({
-        next: (tasks) => {
-          console.log('Tâches chargées pour projet', project.id, ':', tasks);
-          this.projectTasks[project.id] = tasks;
-          
-          // Mise à jour des statistiques
+    const projectIds = projects.map(p => p.id);
+
+    this.taskService.getAllTasksForDashboard(projectIds).subscribe({
+      next: (projectTasks) => {
+        console.log('Toutes les tâches récupérées:', projectTasks);
+
+        this.projectTasks = projectTasks;
+
+        this.stats = {
+          totalProjects: this.projects.length,
+          totalTasks: 0,
+          completedTasks: 0,
+          pendingTasks: 0
+        };
+
+        Object.values(projectTasks).forEach(tasks => {
+          this.stats.totalTasks += tasks.length;
+
           tasks.forEach(task => {
-            this.stats.totalTasks++;
+            console.log('STATUS:', task.status);
+
             if (task.status === 'terminé') {
               this.stats.completedTasks++;
             } else {
               this.stats.pendingTasks++;
             }
           });
-          
-          completedRequests++;
-          if (completedRequests === projects.length) {
-            console.log('Toutes les tâches sont chargées');
-            this.isLoading = false;
-          }
-        },
-        error: (error) => {
-          console.error(`Erreur chargement tâches projet ${project.id}`, error);
-          completedRequests++;
-          if (completedRequests === projects.length) {
-            this.isLoading = false;
-          }
-        }
-      });
+        });
+
+        console.log('Stats finales:', this.stats);
+
+        this.isLoading = false;
+
+        // 🔥 FORCER REFRESH UI
+        this.cd.detectChanges();
+      },
+      error: (error) => {
+        console.error(error);
+        this.isLoading = false;
+        this.cd.detectChanges();
+      }
     });
   }
 

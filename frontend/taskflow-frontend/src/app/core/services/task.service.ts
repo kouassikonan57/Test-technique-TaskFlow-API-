@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, forkJoin, map } from 'rxjs';
+import { BehaviorSubject, Observable, forkJoin, map, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { Task, TaskData } from '../../models/task.model';
 
@@ -31,8 +31,12 @@ export class TaskService {
   }
 
   createTask(projectId: number, data: TaskData): Observable<Task> {
-    return this.http.post<{ data: Task }>(`${this.apiUrl}/projects/${projectId}/tasks`, data).pipe(
-      map(response => response?.data)
+    return this.http.post<{ data: Task }>(
+      `${this.apiUrl}/projects/${projectId}/tasks`, 
+      data
+    ).pipe(
+      map(response => response?.data),
+      tap(() => this.triggerRefresh())
     );
   }
 
@@ -43,7 +47,18 @@ export class TaskService {
   }
 
   deleteTask(projectId: number, taskId: number): Observable<any> {
-    return this.http.delete(`${this.apiUrl}/projects/${projectId}/tasks/${taskId}`);
+    return this.http.delete(
+      `${this.apiUrl}/projects/${projectId}/tasks/${taskId}`
+    ).pipe(
+      tap(() => this.triggerRefresh())
+    );
+  }
+
+  private refreshSubject = new BehaviorSubject<void>(undefined);
+  refresh$ = this.refreshSubject.asObservable();
+
+  triggerRefresh() {
+    this.refreshSubject.next();
   }
 
   // Charge toutes les tâches pour un tableau de bord
