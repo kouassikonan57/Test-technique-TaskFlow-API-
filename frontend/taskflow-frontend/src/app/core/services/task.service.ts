@@ -9,6 +9,8 @@ import { Task, TaskData } from '../../models/task.model';
 })
 export class TaskService {
   private apiUrl = environment.apiUrl;
+  private refreshSubject = new BehaviorSubject<void>(undefined);
+  refresh$ = this.refreshSubject.asObservable();
 
   constructor(private http: HttpClient) {}
 
@@ -41,8 +43,12 @@ export class TaskService {
   }
 
   updateTask(projectId: number, taskId: number, data: Partial<TaskData>): Observable<Task> {
-    return this.http.put<{ data: Task }>(`${this.apiUrl}/projects/${projectId}/tasks/${taskId}`, data).pipe(
-      map(response => response?.data)
+    return this.http.put<{ data: Task }>(
+      `${this.apiUrl}/projects/${projectId}/tasks/${taskId}`, 
+      data
+    ).pipe(
+      map(response => response?.data),
+      tap(() => this.triggerRefresh())
     );
   }
 
@@ -54,19 +60,25 @@ export class TaskService {
     );
   }
 
-  private refreshSubject = new BehaviorSubject<void>(undefined);
-  refresh$ = this.refreshSubject.asObservable();
-
   triggerRefresh() {
     this.refreshSubject.next();
   }
 
-  // Charge toutes les tâches pour un tableau de bord
+  // CORRIGÉ: Force l'ajout du project_id
   getAllTasksForDashboard(projects: number[]): Observable<{ [projectId: number]: Task[] }> {
     if (projects.length === 0) return new Observable(obs => { obs.next({}); obs.complete(); });
 
     const requests = projects.map(id =>
-      this.getTasks(id).pipe(map(tasks => ({ projectId: id, tasks })))
+      this.getTasks(id).pipe(
+        map(tasks => {
+          // FORCER l'ajout du project_id à chaque tâche
+          const tasksWithProjectId = tasks.map(task => ({
+            ...task,
+            project_id: id
+          }));
+          return { projectId: id, tasks: tasksWithProjectId };
+        })
+      )
     );
 
     return forkJoin(requests).pipe(

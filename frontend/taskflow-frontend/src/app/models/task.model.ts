@@ -14,6 +14,9 @@ export interface Task {
   users_count?: number;
   created_at?: string;
   updated_at?: string;
+  // AJOUT: Propriétés nécessaires pour le dashboard
+  due_date?: string;      // Pour les tâches en retard
+  subtasks?: any[];       // Pour la progression (optionnel)
 }
 
 export interface TaskData {
@@ -23,4 +26,5 @@ export interface TaskData {
   priority?: TaskPriority;
   project_id: number;
   users?: number[];
+  due_date?: string;      // AJOUT: pour la création/édition
 }

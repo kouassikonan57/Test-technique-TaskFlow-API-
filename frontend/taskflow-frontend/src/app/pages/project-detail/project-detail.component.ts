@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core'; // AJOUTER ChangeDetectorRef
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule, NgForm } from '@angular/forms';
@@ -8,6 +8,7 @@ import { UserService } from '../../core/services/user.service';
 import { Project } from '../../models/project.model';
 import { Task, TaskData, TaskPriority } from '../../models/task.model';
 import { User } from '../../models/user.model';
+import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-project-detail',
@@ -15,7 +16,6 @@ import { User } from '../../models/user.model';
   imports: [CommonModule, RouterLink, FormsModule],
   template: `
     <div class="container-fluid px-4 mt-4">
-
       <!-- Messages -->
       @if (successMessage) {
         <div class="alert alert-success alert-dismissible fade show">
@@ -40,8 +40,18 @@ import { User } from '../../models/user.model';
           <p class="lead">{{ project?.description || 'Aucune description' }}</p>
           <div class="d-flex gap-3 text-muted">
             <small><i class="bi bi-list-task me-1"></i>Total: {{ tasks.length }}</small>
-            <small><i class="bi bi-check-circle-fill text-success me-1"></i>Terminées: {{ getCompletedTasksCount() }}</small>
-            <small><i class="bi bi-hourglass-split text-warning me-1"></i>En cours: {{ getPendingTasksCount() }}</small>
+            <small
+              ><i class="bi bi-clock text-secondary me-1"></i>À faire:
+              {{ getTodoTasksCount() }}</small
+            >
+            <small
+              ><i class="bi bi-hourglass-split text-warning me-1"></i>En cours:
+              {{ getInProgressTasksCount() }}</small
+            >
+            <small
+              ><i class="bi bi-check-circle-fill text-success me-1"></i>Terminées:
+              {{ getCompletedTasksCount() }}</small
+            >
           </div>
         </div>
         <div>
@@ -62,12 +72,12 @@ import { User } from '../../models/user.model';
                   <span class="fw-bold">{{ getProjectProgress() }}%</span>
                 </div>
                 <div class="progress" style="height: 10px;">
-                  <div 
-                    class="progress-bar" 
+                  <div
+                    class="progress-bar"
                     [style.width.%]="getProjectProgress()"
                     [style.background-color]="project?.color"
-                    role="progressbar">
-                  </div>
+                    role="progressbar"
+                  ></div>
                 </div>
               </div>
             </div>
@@ -84,22 +94,22 @@ import { User } from '../../models/user.model';
           <form #taskForm="ngForm" (ngSubmit)="onSubmit(taskForm)">
             <div class="row">
               <div class="col-md-4 mb-3">
-                <label class="form-label fw-semibold">Titre <span class="text-danger">*</span></label>
+                <label class="form-label fw-semibold"
+                  >Titre <span class="text-danger">*</span></label
+                >
                 <input
                   type="text"
                   class="form-control"
                   name="title"
                   [(ngModel)]="newTask.title"
                   placeholder="Ex: Développer la page d'accueil"
-                  required>
+                  required
+                />
               </div>
 
               <div class="col-md-3 mb-3">
                 <label class="form-label fw-semibold">Priorité</label>
-                <select
-                  class="form-select"
-                  name="priority"
-                  [(ngModel)]="newTask.priority">
+                <select class="form-select" name="priority" [(ngModel)]="newTask.priority">
                   <option value="basse">🐢 Basse</option>
                   <option value="moyenne">⚡ Moyenne</option>
                   <option value="haute">🔥 Haute</option>
@@ -108,15 +118,10 @@ import { User } from '../../models/user.model';
 
               <div class="col-md-3 mb-3">
                 <label class="form-label fw-semibold">Assigner à</label>
-                <select
-                  class="form-select"
-                  name="users"
-                  [(ngModel)]="newTask.selectedUserId">
+                <select class="form-select" name="users" [(ngModel)]="newTask.selectedUserId">
                   <option [ngValue]="null">👤 Non assigné</option>
                   @for (user of users; track user.id) {
-                    <option [ngValue]="user.id">
-                      👤 {{ user.name }}
-                    </option>
+                    <option [ngValue]="user.id">👤 {{ user.name }}</option>
                   }
                 </select>
               </div>
@@ -125,13 +130,13 @@ import { User } from '../../models/user.model';
                 <button
                   type="submit"
                   class="btn btn-primary w-100"
-                  [disabled]="!taskForm.valid || isLoading">
-
-                  @if (isLoading) {
+                  [disabled]="!taskForm.valid || isCreating"
+                >
+                  @if (isCreating) {
                     <span class="spinner-border spinner-border-sm me-2"></span>
                   }
                   <i class="bi bi-plus-circle me-2"></i>
-                  {{ isLoading ? 'Création...' : 'Ajouter' }}
+                  {{ isCreating ? 'Création...' : 'Ajouter' }}
                 </button>
               </div>
             </div>
@@ -143,7 +148,8 @@ import { User } from '../../models/user.model';
                 name="description"
                 rows="2"
                 [(ngModel)]="newTask.description"
-                placeholder="Description détaillée de la tâche...">
+                placeholder="Description détaillée de la tâche..."
+              >
               </textarea>
             </div>
           </form>
@@ -190,12 +196,17 @@ import { User } from '../../models/user.model';
                     <h5 [class.text-decoration-line-through]="task.status === 'terminé'">
                       {{ task.title }}
                     </h5>
-                    <span class="badge" [ngClass]="{
-                      'bg-danger': task.priority === 'haute',
-                      'bg-warning text-dark': task.priority === 'moyenne',
-                      'bg-info text-dark': task.priority === 'basse'
-                    }">
-                      {{ task.priority === 'haute' ? '🔥' : task.priority === 'moyenne' ? '⚡' : '🐢' }}
+                    <span
+                      class="badge"
+                      [ngClass]="{
+                        'bg-danger': task.priority === 'haute',
+                        'bg-warning text-dark': task.priority === 'moyenne',
+                        'bg-info text-dark': task.priority === 'basse',
+                      }"
+                    >
+                      {{
+                        task.priority === 'haute' ? '🔥' : task.priority === 'moyenne' ? '⚡' : '🐢'
+                      }}
                       {{ task.priority }}
                     </span>
                   </div>
@@ -220,7 +231,8 @@ import { User } from '../../models/user.model';
                         class="form-select form-select-sm"
                         style="width: auto;"
                         [(ngModel)]="task.status"
-                        (change)="updateTaskStatus(task)">
+                        (change)="updateTaskStatus(task)"
+                      >
                         <option value="à faire">⏳ À faire</option>
                         <option value="en cours">🔄 En cours</option>
                         <option value="terminé">✅ Terminé</option>
@@ -232,7 +244,7 @@ import { User } from '../../models/user.model';
                     </div>
 
                     <small class="text-muted">
-                      <i class="bi bi-clock me-1"></i>{{ task.created_at | date:'short' }}
+                      <i class="bi bi-clock me-1"></i>{{ task.created_at | date: 'short' }}
                     </small>
                   </div>
                 </div>
@@ -251,29 +263,34 @@ import { User } from '../../models/user.model';
       }
     </div>
   `,
-  styles: [`
-    .card {
-      transition: transform 0.2s, box-shadow 0.2s;
-      border: none;
-    }
-    .card:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 16px rgba(0,0,0,0.1) !important;
-    }
-    .progress {
-      border-radius: 10px;
-      background-color: #e9ecef;
-    }
-    .progress-bar {
-      border-radius: 10px;
-      transition: width 0.3s ease;
-    }
-    .form-select-sm, .btn-sm {
-      font-size: 0.875rem;
-    }
-  `]
+  styles: [
+    `
+      .card {
+        transition:
+          transform 0.2s,
+          box-shadow 0.2s;
+        border: none;
+      }
+      .card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 16px rgba(0, 0, 0, 0.1) !important;
+      }
+      .progress {
+        border-radius: 10px;
+        background-color: #e9ecef;
+      }
+      .progress-bar {
+        border-radius: 10px;
+        transition: width 0.3s ease;
+      }
+      .form-select-sm,
+      .btn-sm {
+        font-size: 0.875rem;
+      }
+    `,
+  ],
 })
-export class ProjectDetailComponent implements OnInit {
+export class ProjectDetailComponent implements OnInit, OnDestroy {
   projectId!: number;
   project?: Project;
   tasks: Task[] = [];
@@ -281,6 +298,8 @@ export class ProjectDetailComponent implements OnInit {
   users: User[] = [];
 
   isLoading = false;
+  isCreating = false;
+  isUpdating = false;
   successMessage = '';
   errorMessage = '';
 
@@ -291,75 +310,106 @@ export class ProjectDetailComponent implements OnInit {
     title: '',
     description: '',
     priority: 'moyenne' as TaskPriority,
-    selectedUserId: null as number | null
+    selectedUserId: null as number | null,
   };
+
+  private subscriptions: Subscription[] = [];
 
   constructor(
     private route: ActivatedRoute,
     private projectService: ProjectService,
     private taskService: TaskService,
-    private userService: UserService
+    private userService: UserService,
+    private cdr: ChangeDetectorRef, // AJOUTER ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
     this.projectId = Number(this.route.snapshot.paramMap.get('id'));
+
+    if (isNaN(this.projectId)) {
+      this.errorMessage = 'ID de projet invalide';
+      return;
+    }
+
     this.loadProject();
     this.loadTasks();
     this.loadUsers();
+
+    // Écouter les rafraîchissements
+    this.subscriptions.push(
+      this.taskService.refresh$.subscribe(() => {
+        console.log('Refresh détecté dans project-detail');
+        if (!this.isUpdating && !this.isCreating) {
+          this.loadTasks();
+        }
+      }),
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.subscriptions.forEach((sub) => sub.unsubscribe());
   }
 
   loadProject(): void {
     this.projectService.getProject(this.projectId).subscribe({
       next: (project) => {
         this.project = project;
+        this.cdr.detectChanges(); // FORCER LA MISE À JOUR
       },
       error: (error) => {
         console.error('Erreur chargement projet', error);
         this.errorMessage = 'Impossible de charger le projet';
-      }
+        this.cdr.detectChanges();
+      },
     });
   }
 
   loadTasks(): void {
+    if (this.isLoading) return;
+
     this.isLoading = true;
     this.taskService.getTasks(this.projectId).subscribe({
       next: (tasks) => {
+        console.log('Tâches chargées:', tasks);
         this.tasks = tasks;
-        this.filteredTasks = tasks;
+        this.applyFilters();
         this.isLoading = false;
+        this.cdr.detectChanges(); // FORCER LA MISE À JOUR
       },
       error: (error) => {
         console.error('Erreur chargement tâches', error);
         this.errorMessage = 'Impossible de charger les tâches';
         this.isLoading = false;
-      }
+        this.cdr.detectChanges();
+      },
     });
   }
 
   loadUsers(): void {
     this.userService.getUsers().subscribe({
       next: (response: any) => {
-        // CORRECTION ICI : On extrait response.data si c'est un objet avec data
         this.users = response.data || response;
+        this.cdr.detectChanges();
       },
       error: (error) => {
         console.error('Erreur chargement utilisateurs', error);
-      }
+      },
     });
   }
 
   applyFilters(): void {
-    this.filteredTasks = this.tasks.filter(task => {
+    this.filteredTasks = this.tasks.filter((task) => {
       const statusMatch = !this.statusFilter || task.status === this.statusFilter;
       const priorityMatch = !this.priorityFilter || task.priority === this.priorityFilter;
       return statusMatch && priorityMatch;
     });
+    this.cdr.detectChanges(); // FORCER LA MISE À JOUR
   }
 
   onSubmit(form: NgForm): void {
-    if (form.invalid) return;
+    if (form.invalid || this.isCreating) return;
 
-    this.isLoading = true;
+    this.isCreating = true;
     this.errorMessage = '';
 
     const taskData: TaskData = {
@@ -367,14 +417,14 @@ export class ProjectDetailComponent implements OnInit {
       description: this.newTask.description || '',
       priority: this.newTask.priority,
       project_id: this.projectId,
-      users: this.newTask.selectedUserId ? [this.newTask.selectedUserId] : []
+      users: this.newTask.selectedUserId ? [this.newTask.selectedUserId] : [],
     };
 
     this.taskService.createTask(this.projectId, taskData).subscribe({
       next: (newTask) => {
-        this.isLoading = false;
+        this.isCreating = false;
         this.successMessage = 'Tâche créée avec succès !';
-        
+
         this.tasks = [newTask, ...this.tasks];
         this.applyFilters();
 
@@ -382,30 +432,49 @@ export class ProjectDetailComponent implements OnInit {
           title: '',
           description: '',
           priority: 'moyenne',
-          selectedUserId: null
+          selectedUserId: null,
         });
 
-        setTimeout(() => this.successMessage = '', 3000);
+        this.cdr.detectChanges();
+        setTimeout(() => (this.successMessage = ''), 3000);
       },
       error: (error) => {
-        this.isLoading = false;
+        this.isCreating = false;
         this.errorMessage = error.error?.message || 'Erreur lors de la création';
-        setTimeout(() => this.errorMessage = '', 5000);
-      }
+        this.cdr.detectChanges();
+        setTimeout(() => (this.errorMessage = ''), 5000);
+      },
     });
   }
 
   updateTaskStatus(task: Task): void {
+    if (this.isUpdating) return;
+
+    this.isUpdating = true;
+    const oldStatus = task.status;
+
     this.taskService.updateTask(this.projectId, task.id, { status: task.status }).subscribe({
       next: () => {
+        this.isUpdating = false;
         this.successMessage = 'Statut mis à jour';
-        setTimeout(() => this.successMessage = '', 2000);
+
+        const index = this.tasks.findIndex((t) => t.id === task.id);
+        if (index !== -1) {
+          this.tasks[index] = { ...task };
+        }
+        this.applyFilters();
+
+        this.cdr.detectChanges();
+        setTimeout(() => (this.successMessage = ''), 2000);
       },
       error: (error) => {
+        this.isUpdating = false;
         console.error('Erreur mise à jour', error);
+        task.status = oldStatus;
         this.errorMessage = 'Erreur lors de la mise à jour';
-        setTimeout(() => this.errorMessage = '', 3000);
-      }
+        this.cdr.detectChanges();
+        setTimeout(() => (this.errorMessage = ''), 3000);
+      },
     });
   }
 
@@ -414,25 +483,31 @@ export class ProjectDetailComponent implements OnInit {
 
     this.taskService.deleteTask(this.projectId, taskId).subscribe({
       next: () => {
-        this.tasks = this.tasks.filter(t => t.id !== taskId);
+        this.tasks = this.tasks.filter((t) => t.id !== taskId);
         this.applyFilters();
         this.successMessage = 'Tâche supprimée';
-        setTimeout(() => this.successMessage = '', 3000);
+        this.cdr.detectChanges();
+        setTimeout(() => (this.successMessage = ''), 3000);
       },
       error: (error) => {
         console.error('Erreur suppression', error);
         this.errorMessage = 'Erreur lors de la suppression';
-        setTimeout(() => this.errorMessage = '', 3000);
-      }
+        this.cdr.detectChanges();
+        setTimeout(() => (this.errorMessage = ''), 3000);
+      },
     });
   }
 
-  getCompletedTasksCount(): number {
-    return this.tasks.filter(t => t.status === 'terminé').length;
+  getTodoTasksCount(): number {
+    return this.tasks.filter((t) => t.status === 'à faire').length;
   }
 
-  getPendingTasksCount(): number {
-    return this.tasks.filter(t => t.status !== 'terminé').length;
+  getInProgressTasksCount(): number {
+    return this.tasks.filter((t) => t.status === 'en cours').length;
+  }
+
+  getCompletedTasksCount(): number {
+    return this.tasks.filter((t) => t.status === 'terminé').length;
   }
 
   getProjectProgress(): number {
